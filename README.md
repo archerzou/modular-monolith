@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/m-jovanovic/modular-monolith/actions/workflows/ci.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/m-jovanovic/modular-monolith/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white" alt="CI Status" />
+  <a href="https://github.com/archerzou/modular-monolith/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/archerzou/modular-monolith/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white" alt="CI Status" />
   </a>
-  <a href="https://github.com/m-jovanovic/modular-monolith/actions/workflows/ci.yml">
-    <img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/m-jovanovic/modular-monolith/badges/coverage.json" alt="Code Coverage" />
+  <a href="https://github.com/archerzou/modular-monolith/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/archerzou/modular-monolith/badges/coverage.json" alt="Code Coverage" />
   </a>
   <a href="https://www.npmjs.com/package/create-modular-monolith">
     <img src="https://img.shields.io/npm/v/create-modular-monolith?label=create-modular-monolith&logo=npm&logoColor=white" alt="npm version" />
@@ -186,7 +186,7 @@ On Linux/macOS:
 
 ### Runtime Benchmarks
 
-`benchmarks/run.sh` boots every runtime against a fresh PostgreSQL 18 and drives the same realistic storefront workload with k6 (catalog browsing, signed-in buyers, idempotent order placement, warehouse fulfilment and Argon2id sign-ins). It reports throughput, latency percentiles, CPU, memory, database load per request and saga catch-up time. See [`benchmarks/README.md`](benchmarks/README.md); the published results are at [modularmonolith.com/benchmarks](https://modularmonolith.com/benchmarks/).
+`benchmarks/run.sh` boots every runtime against a fresh PostgreSQL 18 and drives the same realistic storefront workload with k6 (catalog browsing, signed-in buyers, idempotent order placement, warehouse fulfilment and Argon2id sign-ins). It reports throughput, latency percentiles, CPU, memory, database load per request and saga catch-up time. See [`benchmarks/README.md`](benchmarks/README.md).
 
 ```sh
 benchmarks/run.sh --publish
@@ -210,19 +210,6 @@ The reference app works out of the box with **any AI coding agent** (Claude Code
   - `verify-architecture` — Run static architecture/SQL guardrails and black-box conformance suites across all 6 languages.
   - `observe-telemetry` — Query live Tempo traces, Loki logs, and Prometheus metrics via `mcp/grafana` or zero-auth HTTP endpoints.
   - `frontend-feature` — Extend the shared React + TailwindCSS console.
-
-## Deep-Dive Documentation
-
-- [Field Guide & Interactive Docs (`modularmonolith.com`)](https://modularmonolith.com)
-- [Polyglot Architecture: Invariant Core + Thin Language Harness](docs/polyglot-architecture.md)
-- [Event Bus: In-Memory Bounded Channels or RabbitMQ](docs/pluggable-event-bus.md)
-- [Zero-Downtime Module Extraction via Traefik v3 Gateway](docs/service-extraction-gateway.md)
-- [Runtime Conformance & Wire Specification](docs/runtime-conformance-spec.md)
-- [Architecture & Schema Ownership](docs/architecture-overview.md)
-- [In-Memory Event Bus: Topic Pub/Sub over Bounded Channels](docs/messaging-and-channels-bus.md)
-- [Software Factory & Domain Adaptation Guide](docs/software-factory-guide.md)
-- [Contributing Guide](CONTRIBUTING.md)
-
 ---
 
 ## License
