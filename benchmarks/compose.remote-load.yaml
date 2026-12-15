@@ -1,0 +1,5 @@
+# Added by run.sh --k6-host: publishes the runtime so a load generator on another machine can reach it.
+services:
+  api:
+    ports:
+      - "8080:8080"

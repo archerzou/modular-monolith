@@ -1,0 +1,46 @@
+# .NET build outputs
+[Bb]in/
+!cli/**/bin/
+!cli/**/bin/**
+[Oo]bj/
+TestResults/
+artifacts/
+coverage/
+.coverage
+coverage.out
+
+# Parallel development worktrees (untracked)
+.worktrees/
+
+# IDEs & OS
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+
+# Environment variables (keep .env.example tracked)
+.env
+.env.local
+.env.*.local
+
+# Frontend & Polyglot Runtimes
+node_modules/
+**/node_modules/
+src/Web/dist/
+src/Web/.vite/
+runtimes/typescript/dist/
+runtimes/rust/target/
+runtimes/java/target/
+**/__pycache__/
+**/.venv/
+**/.pytest_cache/
+**/.ruff_cache/
+*.egg-info/
+*.tsbuildinfo
+
+# Misc
+*.log
+/cli/create-modular-monolith/src/template-revision.txt

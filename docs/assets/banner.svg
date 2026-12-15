@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 184" fill="none" role="img" aria-label="Modular Monolith — Polyglot Architecture and Agentic Software Factory">
+  <defs>
+    <clipPath id="banner-clip">
+      <rect width="920" height="184" rx="18"/>
+    </clipPath>
+    <linearGradient id="banner-bg" x1="0" y1="0" x2="920" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0d1714"/>
+      <stop offset="0.55" stop-color="#090e0c"/>
+      <stop offset="1" stop-color="#070a09"/>
+    </linearGradient>
+    <radialGradient id="glow-sage" cx="160" cy="36" r="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c6daac" stop-opacity="0.11"/>
+      <stop offset="1" stop-color="#c6daac" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-gold" cx="840" cy="170" r="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#efcfa5" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#efcfa5" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" stroke="#c6daac" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+    <radialGradient id="grid-fade" cx="50%" cy="40%" r="62%">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="grid-mask">
+      <rect width="920" height="184" fill="url(#grid-fade)"/>
+    </mask>
+  </defs>
+
+  <g clip-path="url(#banner-clip)">
+    <rect width="920" height="184" fill="url(#banner-bg)"/>
+    <rect width="920" height="184" fill="url(#grid)" mask="url(#grid-mask)"/>
+    <rect width="920" height="184" fill="url(#glow-sage)"/>
+    <rect width="920" height="184" fill="url(#glow-gold)"/>
+  </g>
+  <rect x="0.75" y="0.75" width="918.5" height="182.5" rx="17.25" stroke="#2c3e38" stroke-width="1.5" fill="none"/>
+
+  <!-- Original mark.svg scaled crisply -->
+  <g transform="translate(28, 30) scale(3.4444)">
+    <rect width="36" height="36" rx="8" fill="#122b27" stroke="#2c4d46" stroke-width="0.6"/>
+    <path d="M18 7L28 12.5V23.5L18 29L8 23.5V12.5L18 7Z" fill="#c6daac" stroke="#f4f7f5" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M8 12.5L18 18L28 12.5M18 18V29" stroke="#122b27" stroke-width="1.6" stroke-linejoin="round"/>
+    <circle cx="18" cy="18" r="3" fill="#efcfa5" stroke="#122b27" stroke-width="1.3"/>
+  </g>
+
+  <!-- Typography -->
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <text x="178" y="50" fill="#efcfa5" font-size="12" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-weight="700" letter-spacing="1.6">NPX CREATE-MODULAR-MONOLITH@LATEST</text>
+    <text x="176" y="94" fill="#f4f7f5" font-size="38" font-weight="800" letter-spacing="-1">Modular <tspan fill="#c6daac" font-weight="600">Monolith</tspan></text>
+    <text x="178" y="123" fill="#9fb3aa" font-size="14.5" font-weight="500">PostgreSQL 18 Schemas · Bounded-Channel Bus · Traefik v3 · Grafana OTel · AI Skills</text>
+  </g>
+
+  <!-- Language & Infra Pills -->
+  <g transform="translate(178, 139)" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" font-weight="700">
+    <rect x="0" y="0" width="52" height="24" rx="6" fill="#101715" stroke="#2c3e38"/>
+    <text x="26" y="16" fill="#f4f7f5" text-anchor="middle">.NET</text>
+
+    <rect x="60" y="0" width="54" height="24" rx="6" fill="#101715" stroke="#2c3e38"/>
+    <text x="87" y="16" fill="#efcfa5" text-anchor="middle">Rust</text>
+
+    <rect x="122" y="0" width="42" height="24" rx="6" fill="#101715" stroke="#2c3e38"/>
+    <text x="143" y="16" fill="#a8dadc" text-anchor="middle">Go</text>
+
+    <rect x="172" y="0" width="96" height="24" rx="6" fill="#101715" stroke="#2c3e38"/>
+    <text x="220" y="16" fill="#c5d0e1" text-anchor="middle">TypeScript</text>
+
+    <rect x="276" y="0" width="68" height="24" rx="6" fill="#101715" stroke="#2c3e38"/>
+    <text x="310" y="16" fill="#c6daac" text-anchor="middle">Python</text>
+
+    <rect x="352" y="0" width="54" height="24" rx="6" fill="#101715" stroke="#2c3e38"/>
+    <text x="379" y="16" fill="#dcd3e8" text-anchor="middle">Java</text>
+
+    <line x1="420" y1="4" x2="420" y2="20" stroke="#2c3e38" stroke-width="1"/>
+
+    <rect x="434" y="0" width="276" height="24" rx="6" fill="#0d1916" stroke="#efcfa5" stroke-opacity="0.4"/>
+    <text x="572" y="16" fill="#efcfa5" text-anchor="middle">Traefik v3 · Grafana LGTM + MCP</text>
+  </g>
+</svg>

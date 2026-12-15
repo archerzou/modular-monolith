@@ -1,0 +1,170 @@
+name: modular-monolith
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: modular-monolith-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-modular_monolith}
+      POSTGRES_USER: ${POSTGRES_USER:-modular_monolith}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-modular_monolith_dev_password}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - modular-monolith-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-modular_monolith} -d ${POSTGRES_DB:-modular_monolith}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  otel-lgtm:
+    image: grafana/otel-lgtm:latest
+    container_name: modular-monolith-telemetry
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+      - "127.0.0.1:${OTEL_GRPC_PORT:-4317}:4317"
+      - "127.0.0.1:${OTEL_HTTP_PORT:-4318}:4318"
+
+  api:
+    build:
+      context: .
+      dockerfile: runtimes/${APP_RUNTIME:-dotnet}/Dockerfile
+    container_name: modular-monolith-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      otel-lgtm:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+        required: false
+    environment:
+      APP_RUNTIME: ${APP_RUNTIME:-dotnet}
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_HTTP_PORTS: "8080"
+      PORT: "8080"
+      DATABASE_URL: "postgres://${POSTGRES_USER:-modular_monolith}:${POSTGRES_PASSWORD:-modular_monolith_dev_password}@postgres:5432/${POSTGRES_DB:-modular_monolith}"
+      ConnectionStrings__Database: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-modular_monolith};Username=${POSTGRES_USER:-modular_monolith};Password=${POSTGRES_PASSWORD:-modular_monolith_dev_password};Include Error Detail=true"
+      Database__ApplyMigrationsOnStartup: ${DATABASE_APPLY_MIGRATIONS:-true}
+      Database__SeedDemoData: ${DATABASE_SEED_DEMO_DATA:-false}
+      Authentication__Mode: ${AUTH_MODE:-LocalJwt}
+      Authentication__Oidc__Authority: ${AUTH_OIDC_AUTHORITY:-}
+      Authentication__Oidc__Audience: ${AUTH_OIDC_AUDIENCE:-}
+      Authentication__Oidc__MetadataAddress: ${AUTH_OIDC_METADATA_ADDRESS:-}
+      Authentication__Oidc__RequireHttpsMetadata: ${AUTH_OIDC_REQUIRE_HTTPS:-true}
+      Authentication__Oidc__AutoProvisionUsers: ${AUTH_OIDC_AUTO_PROVISION_USERS:-true}
+      Jwt__Issuer: ${JWT_ISSUER:-modular-monolith-api}
+      Jwt__Audience: ${JWT_AUDIENCE:-modular-monolith-web}
+      Jwt__SecretKey: ${JWT_SECRET_KEY:-modular-monolith-local-development-jwt-signing-key-do-not-use-in-production-64b!}
+      Jwt__ExpirationInMinutes: ${JWT_EXPIRATION_MINUTES:-60}
+      # Proxies whose X-Forwarded-For is believed when keying the login rate limit (nginx and Traefik on the compose network).
+      ForwardedHeaders__TrustedProxies: ${FORWARDED_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      # InMemory (default) or RabbitMq. RabbitMq needs the broker: docker compose --profile rabbitmq up
+      EventBus__Transport: ${EVENTBUS_TRANSPORT:-InMemory}
+      EventBus__RabbitMq__ConnectionString: ${EVENTBUS_RABBITMQ_CONNECTION_STRING:-amqp://guest:guest@rabbitmq:5672/}
+      EventBus__ChannelCapacity: ${EVENTBUS_CHANNEL_CAPACITY:-1024}
+      EventBus__MaxDeliveryAttempts: ${EVENTBUS_MAX_DELIVERY_ATTEMPTS:-3}
+      EventBus__InitialRetryDelayMs: ${EVENTBUS_INITIAL_RETRY_DELAY_MS:-75}
+      # Parallel saga: outbox workers per module and concurrent deliveries per subscription. 1 and 1 handle events strictly in order.
+      EventBus__ConsumerConcurrency: ${EVENTBUS_CONSUMER_CONCURRENCY:-4}
+      Outbox__Workers: ${OUTBOX_WORKERS:-4}
+      Cors__AllowedOrigins__0: "http://localhost:${WEB_PORT:-3000}"
+      Cors__AllowedOrigins__1: "http://127.0.0.1:${WEB_PORT:-3000}"
+      Cors__AllowedOrigins__2: "http://localhost:5173"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-lgtm:4317"
+      OTEL_EXPORTER_OTLP_HTTP_ENDPOINT: "http://otel-lgtm:4318"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "ModularMonolith.Api"
+    expose:
+      - "8080"
+
+  gateway:
+    image: traefik:v3.8
+    container_name: modular-monolith-gateway
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+      otel-lgtm:
+        condition: service_started
+    environment:
+      USERS_UPSTREAM: ${USERS_UPSTREAM:-http://api:8080}
+      CATALOG_UPSTREAM: ${CATALOG_UPSTREAM:-http://api:8080}
+      INVENTORY_UPSTREAM: ${INVENTORY_UPSTREAM:-http://api:8080}
+      ORDERS_UPSTREAM: ${ORDERS_UPSTREAM:-http://api:8080}
+      SHIPMENTS_UPSTREAM: ${SHIPMENTS_UPSTREAM:-http://api:8080}
+      SYSTEM_UPSTREAM: ${SYSTEM_UPSTREAM:-http://api:8080}
+    volumes:
+      - ./infra/gateway/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./infra/gateway/dynamic:/etc/traefik/dynamic:ro
+    ports:
+      - "127.0.0.1:${API_PORT:-5000}:8080"
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4.4-management-alpine
+    container_name: modular-monolith-rabbitmq
+    profiles: ["rabbitmq"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8
+    container_name: modular-monolith-keycloak
+    profiles: ["keycloak"]
+    restart: unless-stopped
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8081}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8081}:8080"
+    healthcheck:
+      test: ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 25
+
+  web:
+    build:
+      context: ./src/Web
+      dockerfile: Dockerfile
+      args:
+        VITE_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-modular-monolith-web}
+        VITE_OIDC_SCOPE: ${OIDC_SCOPE:-openid profile email}
+        VITE_OIDC_RESOURCE: ${OIDC_RESOURCE:-}
+    container_name: modular-monolith-web
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:80"
+
+volumes:
+  modular-monolith-postgres-data:

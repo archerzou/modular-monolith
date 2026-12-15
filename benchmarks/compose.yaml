@@ -1,0 +1,99 @@
+# Benchmark stack: PostgreSQL 18 + one runtime + the k6 load generator on a private network.
+# Driven by benchmarks/run.sh; every knob below comes from an environment variable that run.sh sets.
+# There is no gateway and no telemetry collector, so the numbers measure the runtime and the database only.
+name: mm-bench
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - max_connections=300
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=1536MB
+      - -c
+      - work_mem=8MB
+      # The write load fills the default 1GB of WAL every 20 seconds, and each forced checkpoint stalls commits.
+      - -c
+      - max_wal_size=${BENCH_WAL_MAX_GB:-16}GB
+      # Keeps that much finished WAL for reuse; run.sh writes it once per runtime (see start_database there).
+      # max_wal_size is twice this, so writing it does not itself trigger a checkpoint.
+      - -c
+      - min_wal_size=${BENCH_WAL_GB:-8}GB
+    environment:
+      POSTGRES_DB: modular_monolith
+      POSTGRES_USER: modular_monolith
+      POSTGRES_PASSWORD: bench
+    cpuset: "${BENCH_DB_CPUSET:-}"
+    cpus: ${BENCH_DB_CPUS:-2}
+    mem_limit: ${BENCH_DB_MEMORY:-2g}
+    shm_size: 1g
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: while the image initialises a new data directory it runs a temporary server that only
+      # listens on the socket and is restarted afterwards, and that one must not count as healthy.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U modular_monolith -d modular_monolith"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  api:
+    image: mm-bench/${BENCH_RUNTIME:-dotnet}:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    cpuset: "${BENCH_API_CPUSET:-}"
+    cpus: ${BENCH_API_CPUS:-2}
+    mem_limit: ${BENCH_API_MEMORY:-2g}
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+      PORT: "8080"
+      DATABASE_URL: "postgres://modular_monolith:bench@postgres:5432/modular_monolith"
+      ConnectionStrings__Database: "Host=postgres;Port=5432;Database=modular_monolith;Username=modular_monolith;Password=bench"
+      Database__ApplyMigrationsOnStartup: "true"
+      Database__SeedDemoData: "false"
+      Authentication__Mode: LocalJwt
+      Jwt__Issuer: modular-monolith-api
+      Jwt__Audience: modular-monolith-web
+      Jwt__SecretKey: "benchmark-only-hs512-signing-key-0123456789abcdef0123456789abcdef-0123456789"
+      Jwt__ExpirationInMinutes: "480"
+      # Every virtual user comes from the k6 container's single IP, so the per-IP login limit is raised.
+      RateLimiting__AuthPermitLimit: "1000000"
+      RateLimiting__AuthWindowSeconds: "60"
+      EventBus__Transport: InMemory
+      # Worker processes for the TypeScript and Python runtimes (one per API core); the others ignore it.
+      Server__Workers: "${BENCH_API_WORKERS:-1}"
+      OTEL_SERVICE_NAME: ModularMonolith.Api
+    # Docker's default soft limit of 1024 open files is below the connections a sustained probe can open.
+    # Some runtimes raise their own limit at startup and some do not, so all get the same one here.
+    ulimits:
+      nofile:
+        soft: 16384
+        hard: 16384
+    expose:
+      - "8080"
+
+  k6:
+    image: grafana/k6:${BENCH_K6_VERSION:-2.4.0}
+    profiles: ["load"]
+    cpuset: "${BENCH_K6_CPUSET:-}"
+    user: "${BENCH_UID:-0}"
+    working_dir: /bench
+    environment:
+      BASE_URL: http://api:8080
+      K6_NO_USAGE_REPORT: "true"
+    volumes:
+      - ./k6:/bench/k6:ro
+      - ${BENCH_OUT_DIR:-./results/.scratch}:/bench/out
+
+volumes:
+  pgdata:

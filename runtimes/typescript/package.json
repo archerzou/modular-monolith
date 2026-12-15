@@ -1,0 +1,33 @@
+{
+  "name": "@modular-monolith/runtime-typescript",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Modular Monolith — TypeScript (Node 26 + Hono + PostgreSQL 18) Runtime",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/api/main.js",
+    "dev": "tsx src/api/main.ts",
+    "test": "node --import tsx --test tests/architecture.test.ts tests/unit.test.ts tests/integration.test.ts",
+    "test:coverage": "node --enable-source-maps --import tsx --test --experimental-test-coverage --test-coverage-lines=95 --test-coverage-include=\"src/**/*.ts\" --test-coverage-exclude=\"src/api/main.ts\" --test-coverage-exclude=\"src/modules/*/database/schema-sql.ts\" tests/architecture.test.ts tests/unit.test.ts tests/integration.test.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "amqplib": "^2.4.4",
+    "hono": "^5.0.1",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/amqplib": "^2.2.1",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

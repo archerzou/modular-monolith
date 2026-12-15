@@ -1,0 +1,7 @@
+mod shipment_delivered_integration_event;
+mod shipment_dispatched_integration_event;
+mod shipment_fulfilment_started_integration_event;
+
+pub use shipment_delivered_integration_event::ShipmentDeliveredIntegrationEvent;
+pub use shipment_dispatched_integration_event::ShipmentDispatchedIntegrationEvent;
+pub use shipment_fulfilment_started_integration_event::ShipmentFulfilmentStartedIntegrationEvent;

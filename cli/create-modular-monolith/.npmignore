@@ -1,0 +1,2 @@
+# Override root .gitignore so [Bb]in/ never excludes bin/create-modular-monolith.mjs from npm tarballs
+test/

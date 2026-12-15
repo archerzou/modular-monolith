@@ -1,0 +1,118 @@
+# ==============================================================================
+# Single app container variant (.NET runtime only)
+#
+#   app       = ModularMonolith.Api + Traefik gateway + nginx React UI   (infra/single-container/Dockerfile)
+#   postgres  = PostgreSQL 18 (stateful, kept as the official image)
+#   otel-lgtm = Grafana LGTM (already a multi-process image)
+#
+#   docker compose -f docker-compose.single.yml up -d --build --remove-orphans
+#
+# Same project name and volume as docker-compose.yml, so you can switch between the two layouts and keep
+# the database. Run one layout at a time; --remove-orphans removes the other layout's api/gateway/web.
+# ==============================================================================
+name: modular-monolith
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: modular-monolith-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-modular_monolith}
+      POSTGRES_USER: ${POSTGRES_USER:-modular_monolith}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-modular_monolith_dev_password}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - modular-monolith-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-modular_monolith} -d ${POSTGRES_DB:-modular_monolith}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  otel-lgtm:
+    image: grafana/otel-lgtm:latest
+    container_name: modular-monolith-telemetry
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+      - "127.0.0.1:${OTEL_GRPC_PORT:-4317}:4317"
+      - "127.0.0.1:${OTEL_HTTP_PORT:-4318}:4318"
+
+  app:
+    build:
+      context: .
+      dockerfile: infra/single-container/Dockerfile
+      args:
+        VITE_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-modular-monolith-web}
+        VITE_OIDC_SCOPE: ${OIDC_SCOPE:-openid profile email}
+        VITE_OIDC_RESOURCE: ${OIDC_RESOURCE:-}
+    container_name: modular-monolith-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      otel-lgtm:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+        required: false
+    environment:
+      APP_RUNTIME: dotnet
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ConnectionStrings__Database: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-modular_monolith};Username=${POSTGRES_USER:-modular_monolith};Password=${POSTGRES_PASSWORD:-modular_monolith_dev_password};Include Error Detail=true"
+      Database__ApplyMigrationsOnStartup: ${DATABASE_APPLY_MIGRATIONS:-true}
+      Database__SeedDemoData: ${DATABASE_SEED_DEMO_DATA:-false}
+      Authentication__Mode: ${AUTH_MODE:-LocalJwt}
+      Authentication__Oidc__Authority: ${AUTH_OIDC_AUTHORITY:-}
+      Authentication__Oidc__Audience: ${AUTH_OIDC_AUDIENCE:-}
+      Authentication__Oidc__MetadataAddress: ${AUTH_OIDC_METADATA_ADDRESS:-}
+      Authentication__Oidc__RequireHttpsMetadata: ${AUTH_OIDC_REQUIRE_HTTPS:-true}
+      Authentication__Oidc__AutoProvisionUsers: ${AUTH_OIDC_AUTO_PROVISION_USERS:-true}
+      Jwt__Issuer: ${JWT_ISSUER:-modular-monolith-api}
+      Jwt__Audience: ${JWT_AUDIENCE:-modular-monolith-web}
+      Jwt__SecretKey: ${JWT_SECRET_KEY:-modular-monolith-local-development-jwt-signing-key-do-not-use-in-production-64b!}
+      Jwt__ExpirationInMinutes: ${JWT_EXPIRATION_MINUTES:-60}
+      ForwardedHeaders__TrustedProxies: ${FORWARDED_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      EventBus__Transport: ${EVENTBUS_TRANSPORT:-InMemory}
+      EventBus__RabbitMq__ConnectionString: ${EVENTBUS_RABBITMQ_CONNECTION_STRING:-amqp://guest:guest@rabbitmq:5672/}
+      EventBus__ChannelCapacity: ${EVENTBUS_CHANNEL_CAPACITY:-1024}
+      EventBus__MaxDeliveryAttempts: ${EVENTBUS_MAX_DELIVERY_ATTEMPTS:-3}
+      EventBus__InitialRetryDelayMs: ${EVENTBUS_INITIAL_RETRY_DELAY_MS:-75}
+      EventBus__ConsumerConcurrency: ${EVENTBUS_CONSUMER_CONCURRENCY:-4}
+      Outbox__Workers: ${OUTBOX_WORKERS:-4}
+      Cors__AllowedOrigins__0: "http://localhost:${WEB_PORT:-3000}"
+      Cors__AllowedOrigins__1: "http://127.0.0.1:${WEB_PORT:-3000}"
+      Cors__AllowedOrigins__2: "http://localhost:5173"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-lgtm:4317"
+      OTEL_EXPORTER_OTLP_HTTP_ENDPOINT: "http://otel-lgtm:4318"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "ModularMonolith.Api"
+      # The *_UPSTREAM values in .env point at the multi-container "api" service, so they are deliberately
+      # not passed here: the image defaults every module to the in-container API (http://127.0.0.1:8081).
+      # To extract a module, set e.g. INVENTORY_UPSTREAM: http://inventory-service:8080 in this block.
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:80"      # React UI (nginx)
+      - "127.0.0.1:${API_PORT:-5000}:8080"    # Traefik gateway / API
+
+  rabbitmq:
+    image: rabbitmq:4.4-management-alpine
+    container_name: modular-monolith-rabbitmq
+    profiles: ["rabbitmq"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  modular-monolith-postgres-data:

@@ -1,0 +1,53 @@
+{
+  "name": "create-modular-monolith",
+  "version": "1.4.0",
+  "description": "Scaffold a production-grade Modular Monolith Software Factory in .NET, Rust, Go, TypeScript, Python, or Java with PostgreSQL 18 schema isolation, Traefik v3, Grafana OpenTelemetry, and universal AI agent skills.",
+  "type": "module",
+  "bin": {
+    "create-modular-monolith": "bin/create-modular-monolith.mjs"
+  },
+  "files": [
+    "bin/",
+    "scripts/stamp-template.mjs",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "prepack": "node scripts/stamp-template.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-exclude=\"test/**\" test/*.test.mjs"
+  },
+  "keywords": [
+    "modular-monolith",
+    "clean-architecture",
+    "ddd",
+    "bounded-context",
+    "postgresql",
+    "dotnet",
+    "rust",
+    "golang",
+    "typescript",
+    "python",
+    "java",
+    "traefik",
+    "opentelemetry",
+    "grafana",
+    "ai-agents",
+    "mcp"
+  ],
+  "author": "Milan Jovanović (https://modularmonolith.com)",
+  "license": "MIT",
+  "homepage": "https://modularmonolith.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/m-jovanovic/modular-monolith.git",
+    "directory": "cli/create-modular-monolith"
+  },
+  "bugs": {
+    "url": "https://github.com/m-jovanovic/modular-monolith/issues"
+  }
+}

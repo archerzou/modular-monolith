@@ -1,0 +1,45 @@
+package features
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/m-jovanovic/modular-monolith/runtimes/go/internal/common"
+	"github.com/m-jovanovic/modular-monolith/runtimes/go/internal/modules/orders/database"
+	shpcontracts "github.com/m-jovanovic/modular-monolith/runtimes/go/internal/modules/shipments/contracts"
+)
+
+type MarkOrderDeliveredCommand struct {
+	OrderID uuid.UUID
+}
+
+type MarkOrderDeliveredHandler struct {
+	db    *database.DB
+	clock common.Clock
+}
+
+func NewMarkOrderDeliveredHandler(db *database.DB, clock common.Clock) *MarkOrderDeliveredHandler {
+	return &MarkOrderDeliveredHandler{db: db, clock: clock}
+}
+
+func (h *MarkOrderDeliveredHandler) Handle(ctx context.Context, cmd MarkOrderDeliveredCommand) error {
+	order, err := h.db.GetOrder(ctx, cmd.OrderID)
+	if err != nil || order == nil {
+		return err
+	}
+	order.MarkDelivered(h.clock.NowUTC())
+	return h.db.SaveOrder(ctx, order)
+}
+
+type ShipmentDeliveredIntegrationEventHandler struct {
+	handler *MarkOrderDeliveredHandler
+}
+
+func NewShipmentDeliveredIntegrationEventHandler(handler *MarkOrderDeliveredHandler) *ShipmentDeliveredIntegrationEventHandler {
+	return &ShipmentDeliveredIntegrationEventHandler{handler: handler}
+}
+
+func (h *ShipmentDeliveredIntegrationEventHandler) Handle(ctx context.Context, _ pgx.Tx, evt shpcontracts.ShipmentDeliveredIntegrationEvent) error {
+	return h.handler.Handle(ctx, MarkOrderDeliveredCommand{OrderID: evt.OrderID})
+}

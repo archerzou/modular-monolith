@@ -1,0 +1,33 @@
+# Traefik v3 static configuration for the single app container.
+# Same as infra/gateway/traefik.yml, but nginx now reaches Traefik over loopback, so 127.0.0.1 is trusted too.
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+entryPoints:
+  web:
+    address: ":8080"
+    forwardedHeaders:
+      trustedIPs:
+        - "127.0.0.1/32"
+        - "10.0.0.0/8"
+        - "172.16.0.0/12"
+        - "192.168.0.0/16"
+
+ping:
+  entryPoint: web
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic/routes.yml
+    watch: true
+
+log:
+  level: INFO
+
+tracing:
+  serviceName: ModularMonolith.Gateway
+  otlp:
+    http:
+      endpoint: http://otel-lgtm:4318/v1/traces

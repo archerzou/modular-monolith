@@ -1,0 +1,180 @@
+version: 2
+
+# One pull request per ecosystem per week: every minor/patch bump for an ecosystem lands in a single
+# "<ecosystem>-minor-and-patch" PR, and any major bumps land separately in "<ecosystem>-major" so a
+# breaking upgrade never blocks the safe ones. Entries that cover several folders use `directories`,
+# which groups the updates across all of them into the same PR.
+
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Budapest
+    open-pull-requests-limit: 2
+    assignees: [m-jovanovic]
+    groups:
+      nuget-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      nuget-major:
+        patterns: ["*"]
+        update-types: [major]
+    ignore:
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directories:
+      - /src/Web
+      - /runtimes/typescript
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Budapest
+    open-pull-requests-limit: 2
+    assignees: [m-jovanovic]
+    groups:
+      npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      npm-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: cargo
+    directory: /runtimes/rust
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Budapest
+    open-pull-requests-limit: 2
+    assignees: [m-jovanovic]
+    groups:
+      rust-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      rust-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: gomod
+    directory: /runtimes/go
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Budapest
+    open-pull-requests-limit: 2
+    assignees: [m-jovanovic]
+    groups:
+      go-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      go-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: pip
+    directory: /runtimes/python
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Budapest
+    open-pull-requests-limit: 2
+    assignees: [m-jovanovic]
+    groups:
+      python-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      python-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: maven
+    directory: /runtimes/java
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Budapest
+    open-pull-requests-limit: 2
+    assignees: [m-jovanovic]
+    groups:
+      java-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      java-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directories:
+      - /src/Web
+      - /runtimes/dotnet
+      - /runtimes/rust
+      - /runtimes/go
+      - /runtimes/typescript
+      - /runtimes/python
+      - /runtimes/java
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Budapest
+    open-pull-requests-limit: 2
+    assignees: [m-jovanovic]
+    groups:
+      docker-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-major:
+        patterns: ["*"]
+        update-types: [major]
+    ignore:
+      - dependency-name: "*dotnet/*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /benchmarks
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Budapest
+    open-pull-requests-limit: 2
+    assignees: [m-jovanovic]
+    groups:
+      compose-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      compose-major:
+        patterns: ["*"]
+        update-types: [major]
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Budapest
+    open-pull-requests-limit: 1
+    assignees: [m-jovanovic]
+    groups:
+      github-actions:
+        patterns: ["*"]

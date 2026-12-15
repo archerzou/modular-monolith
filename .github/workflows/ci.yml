@@ -1,0 +1,637 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - ".agents/**"
+      - ".mcp.json"
+      - "LICENSE"
+      - ".editorconfig"
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - ".agents/**"
+      - ".mcp.json"
+      - "LICENSE"
+      - ".editorconfig"
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "Verification scope ('changed' or 'all', or a single runtime name)"
+        required: false
+        default: "changed"
+        type: choice
+        options:
+          - changed
+          - all
+          - dotnet
+          - rust
+          - go
+          - typescript
+          - python
+          - java
+          - cli
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  DOTNET_NOLOGO: "1"
+  NUGET_XMLDOC_MODE: "skip"
+  DOCKER_BUILDKIT: "1"
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Surgical Change Detector (~3s) — sparse blobless checkout, zero wasted runs
+  # ---------------------------------------------------------------------------
+  changes:
+    name: Detect Changed Scopes
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      dotnet: ${{ steps.plan.outputs.dotnet }}
+      web: ${{ steps.plan.outputs.web }}
+      cli: ${{ steps.plan.outputs.cli }}
+      polyglot_matrix: ${{ steps.plan.outputs.polyglot_matrix }}
+      has_polyglot: ${{ steps.plan.outputs.has_polyglot }}
+      conformance_matrix: ${{ steps.plan.outputs.conformance_matrix }}
+      has_conformance: ${{ steps.plan.outputs.has_conformance }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            dotnet:
+              - 'src/Api/**'
+              - 'src/Common/**'
+              - 'tests/ModularMonolith.ArchitectureTests/**'
+              - 'tests/ModularMonolith.UnitTests/**'
+              - 'tests/ModularMonolith.IntegrationTests/**'
+              - 'tests/coverage.runsettings'
+              - 'runtimes/dotnet/**'
+              - 'ModularMonolith.slnx'
+              - 'Directory.Build.props'
+              - 'Directory.Packages.props'
+              - 'global.json'
+              - 'scripts/**'
+            web:
+              - 'src/Web/**'
+              - 'infra/gateway/**'
+            cli:
+              - 'cli/**'
+              - 'infra/**'
+            shared_conformance:
+              - 'tests/ModularMonolith.ConformanceTests/**'
+              - 'docker-compose.yml'
+              - '.github/workflows/ci.yml'
+            rust:
+              - 'runtimes/rust/**'
+            go:
+              - 'runtimes/go/**'
+            typescript:
+              - 'runtimes/typescript/**'
+            python:
+              - 'runtimes/python/**'
+            java:
+              - 'runtimes/java/**'
+
+      - name: Compute Minimal CI Execution Plan
+        id: plan
+        env:
+          INPUT_SCOPE: ${{ inputs.scope || 'changed' }}
+          F_DOTNET: ${{ steps.filter.outputs.dotnet }}
+          F_WEB: ${{ steps.filter.outputs.web }}
+          F_CLI: ${{ steps.filter.outputs.cli }}
+          F_SHARED: ${{ steps.filter.outputs.shared_conformance }}
+          F_RUST: ${{ steps.filter.outputs.rust }}
+          F_GO: ${{ steps.filter.outputs.go }}
+          F_TS: ${{ steps.filter.outputs.typescript }}
+          F_PY: ${{ steps.filter.outputs.python }}
+          F_JAVA: ${{ steps.filter.outputs.java }}
+        run: |
+          set -euo pipefail
+          RUN_DOTNET="false"
+          RUN_WEB="false"
+          RUN_CLI="false"
+          RUNTIMES=()
+
+          if [[ "$INPUT_SCOPE" == "all" || "$F_SHARED" == "true" ]]; then
+            RUN_DOTNET="true"
+            RUN_WEB="true"
+            RUN_CLI="true"
+            RUNTIMES=("rust" "go" "typescript" "python" "java")
+          elif [[ "$INPUT_SCOPE" != "changed" ]]; then
+            if [[ "$INPUT_SCOPE" == "dotnet" ]]; then
+              RUN_DOTNET="true"
+            elif [[ "$INPUT_SCOPE" == "cli" ]]; then
+              RUN_CLI="true"
+            else
+              RUNTIMES=("$INPUT_SCOPE")
+            fi
+          else
+            [[ "$F_DOTNET" == "true" ]] && RUN_DOTNET="true"
+            [[ "$F_WEB" == "true" ]] && RUN_WEB="true"
+            [[ "$F_CLI" == "true" ]] && RUN_CLI="true"
+            [[ "$F_RUST" == "true" ]] && RUNTIMES+=("rust")
+            [[ "$F_GO" == "true" ]] && RUNTIMES+=("go")
+            [[ "$F_TS" == "true" ]] && RUNTIMES+=("typescript")
+            [[ "$F_PY" == "true" ]] && RUNTIMES+=("python")
+            [[ "$F_JAVA" == "true" ]] && RUNTIMES+=("java")
+            if [[ "$RUN_DOTNET" == "true" || "$RUN_WEB" == "true" || ${#RUNTIMES[@]} -gt 0 ]]; then
+              RUN_CLI="true"
+            fi
+          fi
+
+          CONFORMANCE=()
+          if [[ "$RUN_DOTNET" == "true" ]]; then
+            CONFORMANCE+=("dotnet")
+          fi
+          for r in "${RUNTIMES[@]}"; do
+            CONFORMANCE+=("$r")
+          done
+
+          if [[ ${#RUNTIMES[@]} -eq 0 ]]; then
+            MATRIX_JSON="[]"
+            HAS_POLYGLOT="false"
+          else
+            MATRIX_JSON=$(printf '%s\n' "${RUNTIMES[@]}" | jq -R . | jq -sc .)
+            HAS_POLYGLOT="true"
+          fi
+
+          if [[ ${#CONFORMANCE[@]} -eq 0 ]]; then
+            CONF_JSON="[]"
+            HAS_CONFORMANCE="false"
+          else
+            CONF_JSON=$(printf '%s\n' "${CONFORMANCE[@]}" | jq -R . | jq -sc .)
+            HAS_CONFORMANCE="true"
+          fi
+
+          echo "dotnet=$RUN_DOTNET" >> "$GITHUB_OUTPUT"
+          echo "web=$RUN_WEB" >> "$GITHUB_OUTPUT"
+          echo "cli=$RUN_CLI" >> "$GITHUB_OUTPUT"
+          echo "polyglot_matrix=$MATRIX_JSON" >> "$GITHUB_OUTPUT"
+          echo "has_polyglot=$HAS_POLYGLOT" >> "$GITHUB_OUTPUT"
+          echo "conformance_matrix=$CONF_JSON" >> "$GITHUB_OUTPUT"
+          echo "has_conformance=$HAS_CONFORMANCE" >> "$GITHUB_OUTPUT"
+          echo "Selected plan -> dotnet=$RUN_DOTNET, web=$RUN_WEB, cli=$RUN_CLI, polyglot=$MATRIX_JSON, conformance=$CONF_JSON"
+
+  # ---------------------------------------------------------------------------
+  # 2. .NET 11 Default Runtime (NuGet cached, parallel Arch/Unit/Integration/SQL)
+  #    Note: .NET Black-Box Conformance & Runtime-Switch runs in parallel in job 5b!
+  # ---------------------------------------------------------------------------
+  verify-dotnet:
+    name: Verify .NET 11 Baseline
+    needs: changes
+    if: needs.changes.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      line_coverage: ${{ steps.coverage.outputs.line_coverage }}
+      branch_coverage: ${{ steps.coverage.outputs.branch_coverage }}
+      badge_color: ${{ steps.coverage.outputs.badge_color }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', 'Directory.Build.props', '**/*.csproj') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - uses: actions/cache@v6
+        id: reportgen-cache
+        with:
+          path: ~/.modular-monolith-tools/reportgenerator
+          key: reportgenerator-${{ runner.os }}-5.6.1
+
+      - name: Run .NET 11 Build, Parallel Architecture/Unit/Integration & SQL Gates (with Coverage)
+        run: chmod +x ./scripts/verify.sh && ./scripts/verify.sh --runtime dotnet --skip-web --coverage
+
+      - name: Merge Coverage & Generate Summary
+        id: coverage
+        run: |
+          set -euo pipefail
+          if [ ! -x "$HOME/.modular-monolith-tools/reportgenerator/reportgenerator" ]; then
+            dotnet tool install --tool-path "$HOME/.modular-monolith-tools/reportgenerator" dotnet-reportgenerator-globaltool --version 5.6.1
+          fi
+          "$HOME/.modular-monolith-tools/reportgenerator/reportgenerator" \
+            -reports:"coverage/**/coverage.cobertura.xml" \
+            -targetdir:"coverage/report" \
+            -reporttypes:"JsonSummary;MarkdownSummaryGithub;Cobertura" \
+            -title:"Modular Monolith (.NET 11)"
+
+          cat coverage/report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+          LINE_COV=$(jq -r '.summary.linecoverage' coverage/report/Summary.json)
+          BRANCH_COV=$(jq -r '.summary.branchcoverage' coverage/report/Summary.json)
+          COLOR=$(awk -v cov="$LINE_COV" 'BEGIN {
+            if (cov >= 80) print "brightgreen";
+            else if (cov >= 70) print "green";
+            else if (cov >= 60) print "yellowgreen";
+            else if (cov >= 50) print "yellow";
+            else if (cov >= 40) print "orange";
+            else print "red";
+          }')
+
+          echo "line_coverage=$LINE_COV" >> "$GITHUB_OUTPUT"
+          echo "branch_coverage=$BRANCH_COV" >> "$GITHUB_OUTPUT"
+          echo "badge_color=$COLOR" >> "$GITHUB_OUTPUT"
+          echo "Merged .NET 11 coverage -> line=${LINE_COV}% branch=${BRANCH_COV}% color=${COLOR}"
+
+  # ---------------------------------------------------------------------------
+  # 2b. Publish GitHub-Native Code Coverage Badge (main branch only)
+  # ---------------------------------------------------------------------------
+  publish-coverage-badge:
+    name: Update Coverage Badge
+    needs: verify-dotnet
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.verify-dotnet.outputs.line_coverage != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Update coverage.json on Orphan badges Branch
+        env:
+          LINE_COV: ${{ needs.verify-dotnet.outputs.line_coverage }}
+          BRANCH_COV: ${{ needs.verify-dotnet.outputs.branch_coverage }}
+          BADGE_COLOR: ${{ needs.verify-dotnet.outputs.badge_color }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin badges >/dev/null 2>&1; then
+            git fetch origin badges:badges
+            git checkout badges
+          else
+            git checkout --orphan badges
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+
+          jq -n \
+            --arg message "${LINE_COV}%" \
+            --arg color "$BADGE_COLOR" \
+            '{schemaVersion: 1, label: "coverage", message: $message, color: $color}' \
+            > coverage.json
+
+          cat <<EOF > README.md
+          # CI Badges (Auto-Generated)
+
+          This orphan branch stores Shields.io endpoint JSON files automatically updated by \`.github/workflows/ci.yml\` on \`main\`.
+
+          - **Line coverage (.NET 11):** ${LINE_COV}%
+          - **Branch coverage (.NET 11):** ${BRANCH_COV}%
+          EOF
+
+          git add coverage.json README.md
+          if git diff --cached --quiet; then
+            echo "Coverage badge unchanged (${LINE_COV}%)."
+          else
+            git commit -m "chore(ci): update coverage badge (${LINE_COV}%)"
+            git push origin badges
+          fi
+
+  # ---------------------------------------------------------------------------
+  # 3. React 19 UI + Traefik v3 Gateway (parallel tests, build & gateway probe)
+  # ---------------------------------------------------------------------------
+  verify-web:
+    name: Verify React 19 Operations UI & Traefik Gateway
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: "npm"
+          cache-dependency-path: src/Web/package-lock.json
+
+      - name: Run Web UI Tests (>= 90% Coverage), Production Build & Traefik v3 Validation in Parallel
+        run: |
+          set -euo pipefail
+          LOG_DIR="$(mktemp -d)"
+          trap "rm -rf '$LOG_DIR'" EXIT
+
+          docker pull -q traefik:v3.8 >/dev/null 2>&1 &
+          PID_PULL=$!
+
+          npm --prefix src/Web ci
+
+          npm --prefix src/Web run test:coverage > "$LOG_DIR/test.log" 2>&1 &
+          PID_TEST=$!
+
+          npm --prefix src/Web run build > "$LOG_DIR/build.log" 2>&1 &
+          PID_BUILD=$!
+
+          wait "$PID_PULL"
+
+          (
+            TCID=$(docker run -d --rm \
+              -v "$PWD/infra/gateway/traefik.yml:/etc/traefik/traefik.yml:ro" \
+              -v "$PWD/infra/gateway/dynamic:/etc/traefik/dynamic:ro" \
+              traefik:v3.8)
+            trap "docker stop $TCID >/dev/null 2>&1 || true" EXIT
+            for _ in $(seq 1 50); do
+              if docker exec "$TCID" traefik healthcheck --ping >/dev/null 2>&1; then
+                echo "Traefik v3.8 config & healthcheck PASSED."
+                exit 0
+              fi
+              sleep 0.2
+            done
+            echo "Traefik v3.8 healthcheck timed out." >&2
+            exit 1
+          ) > "$LOG_DIR/traefik.log" 2>&1 &
+          PID_TRAEFIK=$!
+
+          FAIL=0
+          wait "$PID_TEST" || FAIL=1
+          echo "--- Web UI Tests & Coverage ---"
+          cat "$LOG_DIR/test.log"
+
+          wait "$PID_BUILD" || FAIL=1
+          echo "--- Web UI Production Build ---"
+          cat "$LOG_DIR/build.log"
+
+          wait "$PID_TRAEFIK" || FAIL=1
+          echo "--- Traefik v3.8 Validation ---"
+          cat "$LOG_DIR/traefik.log"
+
+          exit "$FAIL"
+
+  # ---------------------------------------------------------------------------
+  # 4. Scaffolding CLI Gate (NuGet + Go + npm cached, concurrent skeleton tests)
+  # ---------------------------------------------------------------------------
+  verify-cli:
+    name: Verify create-modular-monolith CLI
+    needs: changes
+    if: needs.changes.outputs.cli == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: "npm"
+          cache-dependency-path: runtimes/typescript/package-lock.json
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: runtimes/go/go.mod
+          cache-dependency-path: runtimes/go/go.sum
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', 'Directory.Build.props', '**/*.csproj') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Run CLI Test Suite (>= 90% Coverage) & Package Dry-Run
+        working-directory: cli/create-modular-monolith
+        run: |
+          npm run test:coverage
+          npm pack --dry-run
+
+  # ---------------------------------------------------------------------------
+  # 4b. Runtime schemas: every runtime embeds the SQL of the module's single
+  #     cumulative EF Core migration; fail when a copy drifts from the source.
+  # ---------------------------------------------------------------------------
+  verify-runtime-schemas:
+    name: Verify Runtime Schemas Match the EF Core Migrations
+    needs: changes
+    if: needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.has_polyglot == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', 'Directory.Build.props', '**/*.csproj') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Check Generated Runtime Schema Files
+        run: dotnet run scripts/SyncRuntimeSchemas.cs -- --check
+
+  # ---------------------------------------------------------------------------
+  # 5a. Polyglot Runtime Unit, Integration, Guardrails & >= 95% Coverage
+  #     Runs in PARALLEL with 5b (zero .NET overhead!)
+  # ---------------------------------------------------------------------------
+  verify-polyglot-runtime:
+    name: Verify ${{ matrix.runtime }} Guardrails & Coverage
+    needs: changes
+    if: needs.changes.outputs.has_polyglot == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ${{ fromJson(needs.changes.outputs.polyglot_matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.runtime == 'rust'
+        with:
+          workspaces: "runtimes/rust -> target"
+
+      - uses: actions/cache@v6
+        if: matrix.runtime == 'rust'
+        with:
+          path: ~/.cargo/bin/cargo-llvm-cov
+          key: cargo-llvm-cov-${{ runner.os }}-v1
+
+      - uses: actions/setup-go@v7
+        if: matrix.runtime == 'go'
+        with:
+          go-version-file: runtimes/go/go.mod
+          cache-dependency-path: runtimes/go/go.sum
+
+      - uses: actions/setup-node@v7
+        if: matrix.runtime == 'typescript'
+        with:
+          node-version: "26"
+          cache: "npm"
+          cache-dependency-path: runtimes/typescript/package-lock.json
+
+      - uses: actions/setup-python@v7
+        if: matrix.runtime == 'python'
+        with:
+          python-version: "3.15"
+          cache: "pip"
+          cache-dependency-path: runtimes/python/pyproject.toml
+
+      - uses: actions/cache@v6
+        if: matrix.runtime == 'python'
+        id: py-venv-cache
+        with:
+          path: runtimes/python/.venv
+          key: py315-venv-${{ runner.os }}-${{ hashFiles('runtimes/python/pyproject.toml') }}
+
+      - name: Provision Cached Python 3.15 Virtualenv
+        if: matrix.runtime == 'python' && steps.py-venv-cache.outputs.cache-hit != 'true'
+        run: |
+          python -m venv runtimes/python/.venv
+          runtimes/python/.venv/bin/pip install --disable-pip-version-check -e "./runtimes/python[dev]"
+
+      - uses: actions/setup-java@v6
+        if: matrix.runtime == 'java'
+        with:
+          distribution: "temurin"
+          java-version: "27"
+          cache: "maven"
+          cache-dependency-path: runtimes/java/pom.xml
+
+      - name: Run ${{ matrix.runtime }} Guardrails, Unit + Integration Tests (>= 95% Coverage)
+        run: bash "./runtimes/${{ matrix.runtime }}/verify.sh"
+
+  # ---------------------------------------------------------------------------
+  # 5b. Black-Box Docker Conformance & SQL Schema Audit (all 6 runtimes!)
+  #     Runs in PARALLEL with verify-dotnet & verify-polyglot-runtime
+  # ---------------------------------------------------------------------------
+  verify-polyglot-conformance:
+    name: Verify ${{ matrix.runtime }} Black-Box Conformance
+    needs: changes
+    if: needs.changes.outputs.has_conformance == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ${{ fromJson(needs.changes.outputs.conformance_matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compute Checkout Conformance Image Tag Hash
+        id: tag
+        run: echo "hash=$(printf '%s' "$PWD" | sha256sum | cut -c1-20)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', 'Directory.Build.props', '**/*.csproj') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - uses: docker/setup-buildx-action@v4
+        if: matrix.runtime == 'rust' || matrix.runtime == 'dotnet' || matrix.runtime == 'java'
+
+      - name: Build ${{ matrix.runtime }} Container Image (BuildKit zstd GHA Cache)
+        if: matrix.runtime == 'rust' || matrix.runtime == 'dotnet' || matrix.runtime == 'java'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: runtimes/${{ matrix.runtime }}/Dockerfile
+          tags: modular-monolith-api-${{ matrix.runtime }}:conformance-${{ steps.tag.outputs.hash }}
+          load: true
+          build-args: ${{ matrix.runtime == 'rust' && 'CARGO_PROFILE=ci' || (matrix.runtime == 'dotnet' && 'RUN_ANALYZERS=false' || '') }}
+          cache-from: type=gha,scope=modular-monolith-docker-${{ matrix.runtime }}
+          cache-to: type=gha,mode=max,scope=modular-monolith-docker-${{ matrix.runtime }},compression=zstd
+
+      - name: Build Image(s), Run SQL Schema Audit & Black-Box Conformance Suite
+        env:
+          TARGET_RUNTIME: ${{ matrix.runtime }}
+          TAG_HASH: ${{ steps.tag.outputs.hash }}
+        run: |
+          set -euo pipefail
+          LOG_DIR="$(mktemp -d)"
+          trap "rm -rf '$LOG_DIR'" EXIT
+
+          docker pull -q postgres:18-alpine >/dev/null 2>&1 &
+          PID_PG=$!
+          docker pull -q testcontainers/ryuk:0.14.0 >/dev/null 2>&1 &
+          PID_RYUK=$!
+
+          PID_IMG=""
+          PID_TS_IMG=""
+          if [ "$TARGET_RUNTIME" != "rust" ] && [ "$TARGET_RUNTIME" != "dotnet" ] && [ "$TARGET_RUNTIME" != "java" ]; then
+            docker build -f "runtimes/${TARGET_RUNTIME}/Dockerfile" \
+              -t "modular-monolith-api-${TARGET_RUNTIME}:conformance-${TAG_HASH}" . \
+              > "$LOG_DIR/img.log" 2>&1 &
+            PID_IMG=$!
+          fi
+          if [ "$TARGET_RUNTIME" = "dotnet" ]; then
+            docker build -f runtimes/typescript/Dockerfile \
+              -t "modular-monolith-api-typescript:conformance-${TAG_HASH}" . \
+              > "$LOG_DIR/ts-img.log" 2>&1 &
+            PID_TS_IMG=$!
+          fi
+
+          dotnet build tests/ModularMonolith.ConformanceTests/ModularMonolith.ConformanceTests.csproj > "$LOG_DIR/build.log" 2>&1 &
+          PID_BUILD=$!
+
+          PID_SQL=""
+          if [ "$TARGET_RUNTIME" != "dotnet" ]; then
+            dotnet run scripts/PolyglotCli.cs -- audit-sql --runtime "$TARGET_RUNTIME" > "$LOG_DIR/sql.log" 2>&1 &
+            PID_SQL=$!
+          fi
+
+          FAIL=0
+          wait "$PID_BUILD" || FAIL=1
+          cat "$LOG_DIR/build.log"
+          if [ -n "$PID_SQL" ]; then
+            wait "$PID_SQL" || FAIL=1
+            cat "$LOG_DIR/sql.log"
+          fi
+          if [ -n "$PID_IMG" ]; then
+            wait "$PID_IMG" || { echo "--- Docker Build ($TARGET_RUNTIME) Failed ---"; cat "$LOG_DIR/img.log"; FAIL=1; }
+          fi
+          if [ -n "$PID_TS_IMG" ]; then
+            wait "$PID_TS_IMG" || { echo "--- Docker Build (typescript successor) Failed ---"; cat "$LOG_DIR/ts-img.log"; FAIL=1; }
+          fi
+          wait "$PID_PG" 2>/dev/null || true
+          wait "$PID_RYUK" 2>/dev/null || true
+
+          if [ "$FAIL" -ne 0 ]; then
+            exit 1
+          fi
+
+          APP_SKIP_IMAGE_BUILD=true APP_CONFORMANCE_RUNTIMES="$TARGET_RUNTIME" \
+            dotnet test tests/ModularMonolith.ConformanceTests/ModularMonolith.ConformanceTests.csproj --no-build --logger "console;verbosity=normal"

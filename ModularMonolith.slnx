@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Api/ModularMonolith.Api.csproj" />
+    <Project Path="src/Common/ModularMonolith.Common/ModularMonolith.Common.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/ModularMonolith.ArchitectureTests/ModularMonolith.ArchitectureTests.csproj" />
+    <Project Path="tests/ModularMonolith.UnitTests/ModularMonolith.UnitTests.csproj" />
+    <Project Path="tests/ModularMonolith.IntegrationTests/ModularMonolith.IntegrationTests.csproj" />
+    <Project Path="tests/ModularMonolith.ConformanceTests/ModularMonolith.ConformanceTests.csproj" />
+  </Folder>
+</Solution>

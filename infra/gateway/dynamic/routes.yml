@@ -1,0 +1,102 @@
+# ==============================================================================
+# Edge Gateway — Dynamic Per-Module Strangler-Fig Routing Table
+# All 5 Bounded Contexts point to the monolith (`http://api:8080`) on Day 1.
+# Extract any hot module into an independent service (in ANY language) by
+# overriding its `<MODULE>_UPSTREAM` environment variable on `gateway`.
+# ==============================================================================
+
+http:
+  routers:
+    users-router:
+      entryPoints: [web]
+      rule: "Path(`/api/users`) || PathPrefix(`/api/users/`)"
+      priority: 100
+      middlewares: [users-header]
+      service: users-service
+
+    catalog-router:
+      entryPoints: [web]
+      rule: "Path(`/api/catalog`) || PathPrefix(`/api/catalog/`)"
+      priority: 100
+      middlewares: [catalog-header]
+      service: catalog-service
+
+    inventory-router:
+      entryPoints: [web]
+      rule: "Path(`/api/inventory`) || PathPrefix(`/api/inventory/`)"
+      priority: 100
+      middlewares: [inventory-header]
+      service: inventory-service
+
+    orders-router:
+      entryPoints: [web]
+      rule: "Path(`/api/orders`) || PathPrefix(`/api/orders/`)"
+      priority: 100
+      middlewares: [orders-header]
+      service: orders-service
+
+    shipments-router:
+      entryPoints: [web]
+      rule: "Path(`/api/shipments`) || PathPrefix(`/api/shipments/`)"
+      priority: 100
+      middlewares: [shipments-header]
+      service: shipments-service
+
+    system-router:
+      entryPoints: [web]
+      rule: "PathPrefix(`/`)"
+      priority: 1
+      middlewares: [system-header]
+      service: system-service
+
+  middlewares:
+    users-header:
+      headers:
+        customResponseHeaders:
+          X-ModularMonolith-Module: "Users"
+    catalog-header:
+      headers:
+        customResponseHeaders:
+          X-ModularMonolith-Module: "Catalog"
+    inventory-header:
+      headers:
+        customResponseHeaders:
+          X-ModularMonolith-Module: "Inventory"
+    orders-header:
+      headers:
+        customResponseHeaders:
+          X-ModularMonolith-Module: "Orders"
+    shipments-header:
+      headers:
+        customResponseHeaders:
+          X-ModularMonolith-Module: "Shipments"
+    system-header:
+      headers:
+        customResponseHeaders:
+          X-ModularMonolith-Module: "System"
+
+  services:
+    users-service:
+      loadBalancer:
+        servers:
+          - url: '{{ or (env "USERS_UPSTREAM") "http://api:8080" }}'
+    catalog-service:
+      loadBalancer:
+        servers:
+          - url: '{{ or (env "CATALOG_UPSTREAM") "http://api:8080" }}'
+    inventory-service:
+      loadBalancer:
+        servers:
+          - url: '{{ or (env "INVENTORY_UPSTREAM") "http://api:8080" }}'
+    orders-service:
+      loadBalancer:
+        servers:
+          - url: '{{ or (env "ORDERS_UPSTREAM") "http://api:8080" }}'
+    shipments-service:
+      loadBalancer:
+        servers:
+          - url: '{{ or (env "SHIPMENTS_UPSTREAM") "http://api:8080" }}'
+    system-service:
+      loadBalancer:
+        servers:
+          - url: '{{ or (env "SYSTEM_UPSTREAM") "http://api:8080" }}'

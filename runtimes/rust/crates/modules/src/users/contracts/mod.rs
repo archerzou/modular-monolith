@@ -1,0 +1,5 @@
+mod user_profile_updated_integration_event;
+mod user_registered_integration_event;
+
+pub use user_profile_updated_integration_event::UserProfileUpdatedIntegrationEvent;
+pub use user_registered_integration_event::UserRegisteredIntegrationEvent;

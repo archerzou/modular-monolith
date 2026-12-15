@@ -1,0 +1,68 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/common",
+    "crates/modules",
+    "crates/modular-monolith-api",
+    "crates/architecture-tests",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+argon2 = "0.6"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["json", "macros"] }
+base64 = "0.23"
+chrono = { version = "0.4", features = ["serde"] }
+hex = "0.4"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# aws_lc_rs verifies RS*/ES*/PS* OIDC tokens without the `rsa` crate (RUSTSEC-2023-0071).
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
+lapin = { version = "4", default-features = false, features = ["tokio"] }
+rand = "0.10"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rust_decimal = { version = "1", features = ["serde", "serde-with-float"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "rust_decimal", "json", "derive"] }
+tokio = { version = "1", features = ["full"] }
+toml = "1.2"
+tower-http = { version = "0.7", features = ["cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+
+modular-monolith-common = { path = "crates/common" }
+modular-monolith-modules = { path = "crates/modules" }
+
+
+# The production image: whole-program inlining across crates (the handlers, sqlx, hyper and serde are
+# all generic code instantiated in different crates) at the cost of a slower release build.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+# Keep Argon2id hashing fast in debug/test & CI conformance builds without weakening parameters.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+# Fast unoptimized profile for CI black-box conformance containers (default Dockerfile build still uses --profile release).
+[profile.ci]
+inherits = "dev"
+debug = 0
+incremental = false
+
+[profile.ci.package.argon2]
+opt-level = 3
+
+[profile.ci.package.blake2]
+opt-level = 3

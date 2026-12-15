@@ -1,0 +1,186 @@
+name: Release & Publish CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump before tagging, publishing to npm, and creating a GitHub Release (none | patch | minor | major)"
+        required: false
+        default: "none"
+        type: choice
+        options:
+          - none
+          - patch
+          - minor
+          - major
+      dry_run:
+        description: "Validate tests and run npm publish --dry-run without committing, tagging, or releasing"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-publish-cli
+  cancel-in-progress: false
+
+permissions:
+  contents: write # Commit bumped package.json, push annotated tag, and create GitHub Release
+  id-token: write # Mint short-lived OIDC token for npm Trusted Publishing + SLSA provenance
+
+jobs:
+  publish:
+    name: Release & Publish create-modular-monolith
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Enforce Release From Default Branch
+        if: inputs.dry_run != true && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Real releases must be dispatched from main (got ${{ github.ref }}). Re-run with dry_run=true to test on a branch."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing & Provenance
+        run: npm install -g npm@latest
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Resolve Version & Optional Bump
+        id: version
+        working-directory: cli/create-modular-monolith
+        env:
+          BUMP: ${{ inputs.bump || 'none' }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [[ "$BUMP" != "none" ]]; then
+            npm version "$BUMP" --no-git-tag-version
+          fi
+          NEW_VERSION=$(node -p "require('./package.json').version")
+          TAG="v${NEW_VERSION}"
+
+          if [[ "$BUMP" != "none" && "$DRY_RUN" != "true" ]] && git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "::error::Tag ${TAG} already exists on this repository."
+            exit 1
+          fi
+
+          echo "version=${NEW_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "bumped=$([[ "$BUMP" != "none" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Verify CLI Test Suite
+        working-directory: cli/create-modular-monolith
+        run: npm test
+
+      - name: Commit Version Bump & Push Tag
+        id: git
+        if: inputs.dry_run != true
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add cli/create-modular-monolith/package.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(cli): bump create-modular-monolith to ${TAG}"
+            git push origin HEAD:main
+          fi
+
+          COMMIT=$(git rev-parse HEAD)
+          if git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
+            TAG_COMMIT=$(git rev-list -n 1 "${TAG}")
+            if [[ "$TAG_COMMIT" != "$COMMIT" ]]; then
+              echo "::error::Existing tag ${TAG} points to ${TAG_COMMIT}, not HEAD (${COMMIT})."
+              exit 1
+            fi
+            echo "tag_status=skipped (already exists)" >> "$GITHUB_OUTPUT"
+          else
+            git tag -a "${TAG}" -m "Modular Monolith ${TAG}"
+            git push origin "refs/tags/${TAG}"
+            echo "tag_status=pushed" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to npm with Provenance
+        id: npm
+        working-directory: cli/create-modular-monolith
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${NPM_TOKEN:-}" ]]; then
+            npm config set //registry.npmjs.org/:_authToken="${NPM_TOKEN}"
+          fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            npm publish --access public --dry-run
+            echo "status=dry-run" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PUBLISHED=$(npm view "create-modular-monolith@${VERSION}" version 2>/dev/null || true)
+          if [[ "$PUBLISHED" == "$VERSION" ]]; then
+            echo "create-modular-monolith@${VERSION} is already published on npm; skipping."
+            echo "status=skipped (already published)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          npm publish --provenance --access public
+          echo "status=published" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        id: release
+        if: inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "GitHub Release ${TAG} already exists; skipping."
+            echo "status=skipped (already exists)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          gh release create "${TAG}" \
+            --title "Modular Monolith ${TAG}" \
+            --generate-notes \
+            --verify-tag
+          echo "status=created" >> "$GITHUB_OUTPUT"
+
+      - name: Write Release Summary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          COMMIT: ${{ steps.git.outputs.commit || github.sha }}
+          TAG_STATUS: ${{ steps.git.outputs.tag_status || 'dry-run' }}
+          NPM_STATUS: ${{ steps.npm.outputs.status }}
+          RELEASE_STATUS: ${{ steps.release.outputs.status || 'dry-run' }}
+        run: |
+          {
+            echo "### Release Summary (${TAG})"
+            echo ""
+            echo "| Step | Result |"
+            echo "| :--- | :--- |"
+            echo "| Version | \`${VERSION}\` |"
+            echo "| Tag | \`${TAG}\` (${TAG_STATUS}) |"
+            echo "| Commit | \`${COMMIT}\` |"
+            echo "| npm (\`create-modular-monolith\`) | ${NPM_STATUS} |"
+            echo "| GitHub Release | ${RELEASE_STATUS} |"
+            echo "| Dry run | \`${DRY_RUN}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

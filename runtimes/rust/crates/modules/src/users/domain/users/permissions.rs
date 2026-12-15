@@ -1,0 +1,13 @@
+pub const GET_USER: &str = "users:read";
+pub const MODIFY_USER: &str = "users:modify";
+pub const READ_CATALOG: &str = "catalog:read";
+pub const MODIFY_CATALOG: &str = "catalog:modify";
+pub const READ_INVENTORY: &str = "inventory:read";
+pub const MODIFY_INVENTORY: &str = "inventory:modify";
+pub const READ_ORDERS: &str = "orders:read";
+pub const CREATE_ORDERS: &str = "orders:create";
+pub const MANAGE_ORDERS: &str = "orders:manage";
+pub const READ_SHIPMENTS: &str = "shipments:read";
+pub const MANAGE_SHIPMENTS: &str = "shipments:manage";
+pub const READ_SYSTEM: &str = "system:read";
+pub const MANAGE_SYSTEM: &str = "system:manage";

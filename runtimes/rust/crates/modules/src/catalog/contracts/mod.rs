@@ -1,0 +1,10 @@
+mod product_discontinued_integration_event;
+mod product_price_updated_integration_event;
+mod product_published_integration_event;
+
+pub use product_discontinued_integration_event::ProductDiscontinuedIntegrationEvent;
+pub use product_price_updated_integration_event::ProductPriceUpdatedIntegrationEvent;
+pub use product_published_integration_event::ProductPublishedIntegrationEvent;
+
+mod public_api;
+pub use public_api::*;
