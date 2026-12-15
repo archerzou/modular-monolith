@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",
-    "lucide-react": "^1.90.0",
+    "lucide-react": "^1.91.0",
     "oidc-client-ts": "3.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

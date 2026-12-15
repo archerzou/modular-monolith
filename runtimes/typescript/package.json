@@ -19,7 +19,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "amqplib": "^2.4.4",
-    "hono": "^5.0.1",
+    "hono": "^5.0.2",
     "jose": "^6.3.1",
     "pg": "^8.23.1"
   },
